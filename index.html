@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Soil Monitoring Dashboard</title>
+  <style>
+    body {
+      font-family: "Poppins", sans-serif;
+      background: linear-gradient(180deg, #e9f5ec, #d5f1e3);
+      margin: 0;
+      padding: 0;
+      color: #333;
+    }
+
+    header {
+      text-align: center;
+      padding: 1.5em;
+      background-color: #2d6a4f;
+      color: white;
+      font-size: 1.8em;
+      font-weight: bold;
+    }
+
+    main {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2em;
+      padding: 2em;
+    }
+
+    .card {
+      background: white;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      border-radius: 16px;
+      padding: 2em;
+      width: 90%;
+      max-width: 600px;
+    }
+
+    h2 {
+      color: #1b4332;
+      margin-bottom: 0.5em;
+    }
+
+    #status {
+      font-size: 1.4em;
+      margin-top: 0.5em;
+      font-weight: bold;
+    }
+
+    #alert {
+      margin-top: 1em;
+      padding: 1em;
+      border-radius: 8px;
+      font-weight: bold;
+      display: none;
+    }
+
+    .alert-on {
+      background-color: #ffcccc;
+      color: #800000;
+      display: block;
+    }
+
+    button {
+      background-color: #40916c;
+      color: white;
+      border: none;
+      padding: 0.8em 1.5em;
+      border-radius: 8px;
+      font-size: 1em;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background-color: #2d6a4f;
+    }
+
+    #instructions {
+      margin-top: 1em;
+      font-size: 1em;
+      line-height: 1.6;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 0.7em;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      margin-top: 0.5em;
+    }
+
+    #location-info {
+      margin-top: 1em;
+      font-style: italic;
+      color: #555;
+    }
+
+  </style>
+</head>
+<body>
+
+  <header>🌿 Smart Soil Monitoring Dashboard</header>
+
+  <main>
+    <!-- Soil data card -->
+    <div class="card">
+      <h2>Soil Moisture Status</h2>
+      <p>Current Value: <span id="moistureValue">--</span></p>
+      <p id="status">Status: Not connected</p>
+      <div id="alert"></div>
+      <button id="connectButton">Connect to Arduino</button>
+    </div>
+
+    <!-- Instructions + Search -->
+    <div class="card">
+      <h2>Instructions</h2>
+      <p id="instructions">
+        1️⃣ Connect your soil moisture sensor to Arduino Uno.<br>
+        2️⃣ Upload the provided sketch.<br>
+        3️⃣ Click “Connect to Arduino” and allow serial access.<br>
+        4️⃣ Monitor the soil status live — if it’s dry, water your plant!<br><br>
+        Type a question or topic below for more help:
+      </p>
+      <input type="text" id="searchBox" placeholder="Search instructions...">
+      <div id="searchResults"></div>
+    </div>
+
+    <!-- Location -->
+    <div class="card">
+      <h2>Soil Info by Region</h2>
+      <button id="getLocation">Enable Location</button>
+      <p id="location-info">Your region data will appear here once location is enabled.</p>
+    </div>
+  </main>
+
+  <script>
+    // --- Web Serial: Connect to Arduino ---
+    const connectButton = document.getElementById("connectButton");
+    const moistureValueEl = document.getElementById("moistureValue");
+    const statusEl = document.getElementById("status");
+    const alertEl = document.getElementById("alert");
+
+    let port, reader;
+
+    connectButton.addEventListener("click", async () => {
+      try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 9600 });
+
+        const decoder = new TextDecoderStream();
+        port.readable.pipeTo(decoder.writable);
+        reader = decoder.readable.getReader();
+
+        statusEl.textContent = "Connected. Reading data...";
+        readSerial();
+      } catch (error) {
+        alert("Failed to connect: " + error);
+      }
+    });
+
+    async function readSerial() {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) {
+          const match = value.match(/Soil Moisture Value:\s*(\d+)/);
+          if (match) {
+            const sensorValue = parseInt(match[1]);
+            moistureValueEl.textContent = sensorValue;
+            updateStatus(sensorValue);
+          }
+        }
+      }
+    }
+
+    function updateStatus(value) {
+      let state = "";
+      alertEl.classList.remove("alert-on");
+
+      if (value > 700) {
+        state = "🚨 Very Dry — Needs Immediate Irrigation!";
+        alertEl.textContent = "⚠️ Soil is too dry! Please water your plants now.";
+        alertEl.classList.add("alert-on");
+      } else if (value > 500) {
+        state = "🌤️ Dry — Irrigation Recommended Soon.";
+        alertEl.textContent = "💧 Soil is getting dry. Plan irrigation soon.";
+        alertEl.classList.add("alert-on");
+      } else if (value > 300) {
+        state = "🌿 Moist — Ideal Condition.";
+      } else {
+        state = "💧 Over-irrigated — Reduce watering.";
+      }
+
+      statusEl.textContent = "Status: " + state;
+    }
+
+    // --- Search Functionality ---
+    const instructionsText = document.getElementById("instructions").innerText.toLowerCase();
+    const searchBox = document.getElementById("searchBox");
+    const searchResults = document.getElementById("searchResults");
+
+    searchBox.addEventListener("input", () => {
+      const query = searchBox.value.toLowerCase();
+      if (query.length < 2) {
+        searchResults.innerHTML = "";
+        return;
+      }
+      if (instructionsText.includes(query)) {
+        searchResults.innerHTML = "<p>✅ Found related info in instructions.</p>";
+      } else {
+        searchResults.innerHTML = "<p>❌ No matching info found. Try another keyword.</p>";
+      }
+    });
+
+    // --- Geolocation ---
+    const getLocationBtn = document.getElementById("getLocation");
+    const locationInfo = document.getElementById("location-info");
+
+    getLocationBtn.addEventListener("click", () => {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+          const { latitude, longitude } = pos.coords;
+          locationInfo.textContent = `📍 Latitude: ${latitude.toFixed(4)}, Longitude: ${longitude.toFixed(4)}. Loading soil data...`;
+
+          try {
+            const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=soil_moisture`);
+            const data = await res.json();
+            if (data?.current?.soil_moisture) {
+              locationInfo.textContent += ` Current soil moisture in your area: ${data.current.soil_moisture} m³/m³.`;
+            } else {
+              locationInfo.textContent += " Unable to retrieve detailed soil data.";
+            }
+          } catch {
+            locationInfo.textContent += " Could not fetch region-specific data.";
+          }
+        });
+      } else {
+        locationInfo.textContent = "Geolocation not supported on this device.";
+      }
+    });
+  </script>
+</body>
+</html>
